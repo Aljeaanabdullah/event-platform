@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { areas, categories } from "@/config/site";
+import { suggestDescription } from "@/features/organizer/ai-description";
 import { saveEvent, type SaveEventResult } from "@/features/organizer/event-actions";
 import {
   checkReadyForReview,
@@ -60,13 +61,14 @@ export function EventWizard({
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SaveEventResult | null>(null);
   const [currentId, setCurrentId] = useState(eventId);
+  const [ai, setAi] = useState<"idle" | "thinking" | "done" | "failed">("idle");
 
   const form = useForm<EventFormInput, unknown, EventFormValues>({
     resolver: zodResolver(eventFormSchema),
     defaultValues: initialValues,
     mode: "onTouched",
   });
-  const { register, control, formState, setValue, trigger, handleSubmit } = form;
+  const { register, control, formState, setValue, getValues, trigger, handleSubmit } = form;
   const tickets = useFieldArray({ control, name: "tickets" });
   const values = useWatch({ control }) as EventFormInput;
 
@@ -78,10 +80,39 @@ export function EventWizard({
     return message ? t(`errors.${message}` as "errors.required") : undefined;
   };
 
+  /**
+   * بعد خطوة الموقع يصبح العنوان والمكان معروفين، فنطلب وصفًا مقترحًا تلقائيًا (مرة واحدة)
+   * إذا كان الوصفان فارغين. لا نكتب فوق وصف كتبه المنظم، والفشل لا يوقف النموذج.
+   */
+  function fillDescriptionWithAi() {
+    const v = getValues();
+    if (ai !== "idle" || v.descriptionAr?.trim() || v.descriptionEn?.trim()) return;
+    if (!v.titleAr?.trim() && !v.titleEn?.trim()) return;
+    const area = v.governorate ? tAreas(v.governorate as (typeof areas)[number]) : "";
+    const location = v.isOnline
+      ? "Online"
+      : [v.venueNameEn || v.venueNameAr, v.area, area].filter(Boolean).join(", ");
+    setAi("thinking");
+    void suggestDescription({ titleAr: v.titleAr ?? "", titleEn: v.titleEn ?? "", location }).then(
+      (suggestion) => {
+        const now = getValues();
+        if (!suggestion || now.descriptionAr?.trim() || now.descriptionEn?.trim()) {
+          setAi(suggestion ? "done" : "failed");
+          return;
+        }
+        setValue("descriptionAr", suggestion.descriptionAr, { shouldDirty: true });
+        setValue("descriptionEn", suggestion.descriptionEn, { shouldDirty: true });
+        setAi("done");
+        toast.success(t("ai.filled"));
+      },
+    );
+  }
+
   async function goTo(next: number) {
     if (next > step) {
       const ok = await trigger([...wizardSteps[step].fields] as FieldPath<EventFormInput>[]);
       if (!ok) return;
+      if (wizardSteps[step].key === "location") fillDescriptionWithAi();
     }
     setStep(next);
     setResult(null);
@@ -157,6 +188,20 @@ export function EventWizard({
         <h2 id="step-title" className="text-xl font-bold">
           {t(`steps.${stepKey}`)}
         </h2>
+
+        {ai === "thinking" || ai === "failed" ? (
+          <p
+            role="status"
+            data-testid="ai-description"
+            data-state={ai}
+            className="flex items-center gap-2 rounded-xl border bg-background/40 px-3 py-2 text-sm text-muted-foreground"
+          >
+            <span aria-hidden className={cn("text-lg", ai === "thinking" && "animate-pulse")}>
+              {ai === "thinking" ? "🤔" : "✍️"}
+            </span>
+            {t(ai === "thinking" ? "ai.thinking" : "ai.failed")}
+          </p>
+        ) : null}
 
         {stepKey === "info" ? (
           <div className="grid gap-4 sm:grid-cols-2">
@@ -414,6 +459,10 @@ export function EventWizard({
               {[
                 [t("fields.titleAr"), values.titleAr],
                 [t("fields.titleEn"), values.titleEn],
+                [
+                  t(locale === "ar" ? "fields.descriptionAr" : "fields.descriptionEn"),
+                  locale === "ar" ? values.descriptionAr : values.descriptionEn,
+                ],
                 [t("fields.category"), values.categorySlug ? tCategories(values.categorySlug) : "—"],
                 [t("fields.startsAt"), values.startsAtLocal?.replace("T", " ")],
                 [t("fields.endsAt"), values.endsAtLocal?.replace("T", " ")],

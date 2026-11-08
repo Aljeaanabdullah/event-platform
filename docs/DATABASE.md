@@ -123,6 +123,23 @@ release_expired_holds (pg_cron كل دقيقة)  →  تحرير الحجوزا�
 npm run test:db:concurrency
 ```
 
+## Edge Functions والأسرار
+
+| الدالة | ماذا تفعل | الأسرار (الأسماء فقط) |
+|---|---|---|
+| `initiate-payment` | تبدأ دفع MyFatoorah لطلب يملكه المستخدم | `MYFATOORAH_API_KEY` |
+| `payment-webhook` | تؤكد الدفع بعد سؤال MyFatoorah مباشرة | `MYFATOORAH_API_KEY` |
+| `generate-description` | تكتب وصفًا مقترحًا من جملتين للفعالية بالعربية والإنجليزية | `OPENROUTER_API_KEY`، و`OPENROUTER_MODEL` اختياري |
+
+`generate-description`:
+
+- تستقبل عنوان الفعالية ومكانها فقط، وترجع `{ descriptionAr, descriptionEn }`.
+- تستدعي OpenRouter بنموذج مجاني (`:free`). النموذج الافتراضي `google/gemma-4-31b-it:free`، ومعه نموذج احتياطي.
+- المتصفح يستدعي الدالة (`/functions/v1/generate-description`) ولا يتصل بـ OpenRouter، والمفتاح في Supabase Secrets ولا يوجد في الكود أو في Vercel.
+- تقبل الطلب فقط من مستخدم مسجّل الدخول ومن مواقع المشروع المعروفة، حتى لا يُستهلك المفتاح من خارجه.
+- يستدعيها معالج إنشاء الفعالية تلقائيًا بعد خطوة الموقع إذا كان الوصفان فارغين، ولا تكتب فوق وصف كتبه المنظم. إذا فشلت، يكتب المنظم الوصف بنفسه.
+- منشورة على قاعدة التطوير فقط.
+
 ## ملاحظات Supabase Advisors
 
 - **"RLS بدون سياسات" على `rate_limits`**: مقصود — الجدول مغلق تمامًا ويُستخدم من الخادم فقط.

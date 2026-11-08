@@ -676,6 +676,11 @@
       "notReady": "The event isn't ready to submit:",
       "ticketLocked": "A ticket type with bookings can't be removed or reduced",
       "generic": "Something went wrong — please try again"
+    },
+    "ai": {
+      "thinking": "Writing a suggested description from the title and location…",
+      "filled": "We added a suggested description. You can edit it in the Info step",
+      "failed": "Couldn’t suggest a description right now. You can write it yourself in the Info step"
     }
   },
   "AdminReview": {
